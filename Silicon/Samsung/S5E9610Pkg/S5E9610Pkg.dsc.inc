@@ -29,8 +29,8 @@
   #
   # GIC
   #
-  gArmTokenSpaceGuid.PcdGicDistributorBase|0x12301000
-  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x12302000
+  gArmTokenSpaceGuid.PcdGicDistributorBase|0x14AF1000
+  gArmTokenSpaceGuid.PcdGicInterruptInterfaceBase|0x14AF2000
 
   #
   # Timer
