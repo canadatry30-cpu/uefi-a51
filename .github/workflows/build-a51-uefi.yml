@@ -78,6 +78,31 @@ jobs:
           assert total and flag == 1, "patch failed"
           EOF
 
+      - name: Sample where the CPU is stuck (timer tick PC probe)
+        run: |
+          python3 - <<'EOF'
+          import re, pathlib
+          patched = 0
+          for f in pathlib.Path(".").rglob("TimerDxe.c"):
+              if any(x in f.parts for x in (".venv", "Build", ".git")):
+                  continue
+              s = f.read_text().replace('\r\n', '\n')
+              probe = ('  { static UINT32 mPTick; if ((++mPTick % 100U) == 0U) { UINT64 v; '
+                       '__asm__ volatile ("mrs %0, vbar_el1" : "=r" (v)); '
+                       'DEBUG ((DEBUG_ERROR, "[P] pc=%lx spsr=%lx vbar=%lx\\n", '
+                       '(UINT64)SystemContext.SystemContextAArch64->ELR, '
+                       '(UINT64)SystemContext.SystemContextAArch64->SPSR, v)); } }\n')
+              s, n = re.subn(r'^TimerInterruptHandler \([^{};]*?\n\{\n',
+                             lambda m: m.group(0) + probe, s, flags=re.M)
+              if n:
+                  f.write_text(s)
+                  patched += n
+                  print("probe added in", f)
+          print("timer probes added:", patched)
+          if not patched:
+              print("WARNING: no TimerInterruptHandler found, skipping PC probe")
+          EOF
+
       - name: Build a51Pkg UEFI (SILICIUM_UEFI.fd + Mu-a51-0.img)
         run: |
           python3 -m venv .venv
