@@ -37,15 +37,39 @@ jobs:
         run: |
           python3 - <<'EOF'
           import re, pathlib
-          names = "AllocatePages|GetMemoryMap|LocateProtocol|LocateHandle|LocateHandleBuffer|ExitBootServices|WaitForEvent|SetTimer"
+          names = "AllocatePages|FreePages|GetMemoryMap|LocateProtocol|LocateHandle|LocateHandleBuffer|HandleProtocol|OpenProtocol|ConnectController|InstallProtocolInterface|InstallConfigurationTable|CreateEvent|CheckEvent|Stall|LoadImage|StartImage|ExitBootServices|WaitForEvent|SetTimer"
           pat = re.compile(r'^Core(?:%s) \([^{};]*?\n\{\n' % names, re.M)
           on = re.compile(r'^ActivateCompatibilityMode \([^{};]*?\n\{\n', re.M)
+
+          def patch_alloc(s):
+              # Extra prints inside CoreAllocatePages: after the internal allocation,
+              # after the memory-protection policy call, and right before returning.
+              m = re.search(r'^CoreAllocatePages \([^{};]*?\n\{\n.*?\n\}\n', s, re.M | re.S)
+              if not m:
+                  return s, 0
+              b = m.group(0)
+              hits = 0
+              b, a = re.subn(r'(\bStatus\s*=\s*CoreInternalAllocatePages\s*\([^;]*;)',
+                             lambda x: x.group(1) + '\n  if (gT) DEBUG ((DEBUG_ERROR, "[T] AP internal done %r\\n", Status));', b, count=1)
+              hits += a
+              b, a = re.subn(r'(\bApplyMemoryProtectionPolicy\s*\([^;]*;)',
+                             lambda x: x.group(1) + '\n  if (gT) DEBUG ((DEBUG_ERROR, "[T] AP policy done\\n"));', b, count=1)
+              hits += a
+              p = b.rsplit('return Status;', 1)
+              if len(p) == 2:
+                  b = p[0] + 'if (gT) DEBUG ((DEBUG_ERROR, "[T] AP return %r at %lx\\n", Status, Memory ? (UINT64)*Memory : 0ULL));\n  return Status;' + p[1]
+                  hits += 1
+              return s[:m.start()] + b + s[m.end():], hits
+
           total = flag = 0
           for f in pathlib.Path("Mu_Basecore/MdeModulePkg/Core/Dxe").rglob("*.c"):
               s = f.read_text().replace('\r\n', '\n')
               s, n = pat.subn(lambda m: m.group(0) + '  if (gT) DEBUG ((DEBUG_ERROR, "[T] %a\\n", __FUNCTION__));\n', s)
               s, k = on.subn(lambda m: m.group(0) + '  { unsigned long long el; __asm__ volatile ("mrs %0, CurrentEL" : "=r" (el)); DEBUG ((DEBUG_ERROR, "[T] EL%d\\n", (int)(el >> 2))); { unsigned long long fq; __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (fq)); DEBUG ((DEBUG_ERROR, "[T] CNTFRQ %lu\\n", (UINT64)fq)); } }\n  gT = 1;\n', s)
               s = re.sub(r'^CoreAllocatePages \([^{};]*?\n\{\n', lambda m: m.group(0) + '  if (gT) DEBUG ((DEBUG_ERROR, "[T] type %d mem %d pages %lx at %lx\\n", (int)Type, (int)MemoryType, (UINT64)NumberOfPages, Memory ? (UINT64)*Memory : 0ULL));\n', s, flags=re.M)
+              s, h = patch_alloc(s)
+              if h:
+                  print("alloc exit-trace hooks:", h)
               if n or k:
                   f.write_text('extern int gT;\n' + ('int gT = 0;\n' if k else '') + s)
                   total += n
