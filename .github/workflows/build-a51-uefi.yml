@@ -33,6 +33,27 @@ jobs:
             build-essential uuid-dev iasl git nasm python3-venv python3-pip \
             clang lld llvm gcc-aarch64-linux-gnu device-tree-compiler mono-devel
 
+      - name: Trace boot services
+        run: |
+          python3 - <<'EOF'
+          import re, pathlib
+          names = "AllocatePages|GetMemoryMap|LocateProtocol|LocateHandle|LocateHandleBuffer|ExitBootServices|WaitForEvent|SetTimer"
+          pat = re.compile(r'^Core(?:%s) \([^{};]*?\n\{\n' % names, re.M)
+          on = re.compile(r'^ActivateCompatibilityMode \([^{};]*?\n\{\n', re.M)
+          total = flag = 0
+          for f in pathlib.Path("Mu_Basecore/MdeModulePkg/Core/Dxe").rglob("*.c"):
+              s = f.read_text().replace('\r\n', '\n')
+              s, n = pat.subn(lambda m: m.group(0) + '  if (gT) DEBUG ((DEBUG_ERROR, "[T] %a\\n", __FUNCTION__));\n', s)
+              s, k = on.subn(lambda m: m.group(0) + '  { unsigned long long el; __asm__ volatile ("mrs %0, CurrentEL" : "=r" (el)); DEBUG ((DEBUG_ERROR, "[T] EL%d\\n", (int)(el >> 2))); { unsigned long long fq; __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (fq)); DEBUG ((DEBUG_ERROR, "[T] CNTFRQ %lu\\n", (UINT64)fq)); } }\n  gT = 1;\n', s)
+              s = re.sub(r'^CoreAllocatePages \([^{};]*?\n\{\n', lambda m: m.group(0) + '  if (gT) DEBUG ((DEBUG_ERROR, "[T] type %d mem %d pages %lx at %lx\\n", (int)Type, (int)MemoryType, (UINT64)NumberOfPages, Memory ? (UINT64)*Memory : 0ULL));\n', s, flags=re.M)
+              if n or k:
+                  f.write_text('extern int gT;\n' + ('int gT = 0;\n' if k else '') + s)
+                  total += n
+                  flag += k
+                  print(f, n, k)
+          assert total and flag == 1, "patch failed"
+          EOF
+
       - name: Build a51Pkg UEFI (SILICIUM_UEFI.fd + Mu-a51-0.img)
         run: |
           python3 -m venv .venv
