@@ -7,7 +7,7 @@
 //   - TZ Holes: 0xBAB00000..0xC0000000 (85 MiB), 0xE0000000..0xE1900000 (25 MiB)
 //   - S-Boot initrd load region (0x89000000, 72 MiB) reserved so DXE never overwrites UniXNU payload.
 //   - Display Reserved 20 MiB at 0xCA000000 (verified s3cfb.bootloaderfb=0xca000000, 1080x2400x32bpp).
-//   - Clean 655 MiB Conv RAM at 0x91C00000..0xBAB00000 for DarwinBoot / XNU owned window.
+//   - Bring-up: all of bank 0a (0x80002000..0xBAB00000) is Reserv for now; see the commented block below.
 //
 
 STATIC
@@ -16,15 +16,23 @@ gMemoryDescriptor[] = {
   // Name, Address, Length, HobOption, ResourceType, ResourceAttribute, MemoryType, ArmAttribute
 
   // DDR Bank 0a: 0x80000000 .. 0xBAB00000 (939 MiB)
+  // ---- BRING-UP: bank 0a is held back so Windows Boot Manager only sees RAM from 0xC0080000 up.
+  // Bootmgr allocates from the LOWEST Conv range, so reserving one row just moves the hang to the next.
+  // Once boot gets further, re-enable pieces from the commented block below (start with 0x91C00000).
   {"SEC Debug",          0x80000000, 0x00001000, AddMem, SYS_MEM, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED},
   {"Kaslr",              0x80001000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
+  {"Bank0a Hold",        0x80002000, 0x3AAFE000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
+
+  /* Original bank 0a layout (EL2 Code fixed to Reserv). To re-enable a piece, delete the
+     "Bank0a Hold" row above and uncomment the rows you want, keeping addresses contiguous.
   {"RAM Partition",      0x80002000, 0x06FFE000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
-  {"EL2 Code",           0x87000000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsCode, WRITE_BACK},
+  {"EL2 Code",           0x87000000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition",      0x87200000, 0x01E00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"Payload RAM disk",   0x89000000, 0x04800000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition",      0x8D800000, 0x03A00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"SEC Debug Logs",     0x91200000, 0x00A00000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition",      0x91C00000, 0x28F00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
+  */
 
   // Memory Hole: 0xBAB00000 -> 0xC0000000 (0x05500000, 85 MiB) [TZ Secure DRAM]
 
@@ -49,8 +57,8 @@ gMemoryDescriptor[] = {
   {"RAM Partition",      0xEBC00000, 0x01400000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"Modem and CP Log",   0xED000000, 0x0A800000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition",      0xF7800000, 0x01800000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
-  {"ESS Debug",          0xF9000000, 0x01000000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
-  {"RAM Partition",      0xFA000000, 0x01000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
+  {"ESS Debug",          0xF9000000, 0x01710000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
+  {"RAM Partition",      0xFA710000, 0x008F0000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"GNSS IF",            0xFB000000, 0x00800000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"RAM Partition",      0xFB800000, 0x01800000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK},
   {"CHUB RMEM",          0xFD000000, 0x00080000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
